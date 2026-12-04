@@ -46,6 +46,9 @@ pub const AppState = struct {
     /// See `PendingFocus`. Null when there's no deferred focus request.
     pending_focus: ?PendingFocus = null,
     cursor_restore: ?CursorRestore = null,
+    /// Floating windows that are minimized: their leaf is dropped, so the flag
+    /// lives here until the window is restored.
+    minimized_floating: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// See `PendingMove`. Null when no fullscreen-exit move is pending.
     pending_move: ?PendingMove = null,
     /// See `RuleMoved`. Null when no rule move is pending suppression.

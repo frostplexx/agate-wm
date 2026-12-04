@@ -440,6 +440,7 @@ fn onWindowMiniaturized(mgr: *Manager, element: ax.AXUIElementRef) void {
     const wid = el.windowId() orelse return;
     const leaf = tree.findLeaf(root, wid) orelse return;
     const ws = tree.workspaceOf(leaf) orelse return; // captured before removal
+    if (leaf.window.?.floating) app.minimized_floating.put(app.gpa, wid, {}) catch {};
     if (tree.removeWindow(root, wid)) {
         std.debug.print("[observer] -window #{d} (minimized)\n", .{wid});
         tree.flushWorkspace(app, ws);
@@ -466,13 +467,14 @@ fn onWindowDeminiaturized(mgr: *Manager, observer: ax.AXObserverRef, element: ax
         break :blk tree.findWorkspace(root, sid) orelse return;
     };
     const owner = app.arena.dupe(u8, name) catch return;
-    const win = window.fromElement(app.arena, el, owner) orelse return;
+    var win = window.fromElement(app.arena, el, owner) orelse return;
+    win.floating = app.minimized_floating.remove(wid);
     const leaf = tree.addLeaf(app.arena, ws, win) catch {
         win.deinit();
         return;
     };
     if (window.resolveElement(&leaf.window.?)) |wel| addDestroyNotification(observer, wel, wid);
-    std.debug.print("[observer] +window #{d} {s} (restored)\n", .{ wid, owner });
+    std.debug.print("[observer] +window #{d} {s} (restored{s})\n", .{ wid, owner, if (win.floating) ", floating" else "" });
     tree.flushWorkspace(app, ws);
 }
 
