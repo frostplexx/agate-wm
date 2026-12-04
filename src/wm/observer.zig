@@ -1445,7 +1445,13 @@ fn followActivation(mgr: *Manager, pid: i32) void {
     // mask would wrongly report the active space for every window (agate-wm
     // src/platform/follow.m), so the follow would never fire.
     const target_sid = macos.spaces.spaceForWindow(app.skylight_cid, wid, 0x7) orelse return;
-    if (target_sid == (macos.spaces.activeSpace(app.skylight_cid) orelse return)) return;
+    const active_sid = macos.spaces.activeSpace(app.skylight_cid) orelse return;
+    if (target_sid == active_sid) return;
+    // Like macOS's "switch to a Space with open windows for the application":
+    // an app with a window on the active Space stays here.
+    if (tree.findWorkspace(app.tree orelse return, active_sid)) |ws| {
+        if (focus.pidHasWindowUnder(ws, pid)) return;
+    }
 
     app.pending_focus = .{ .wid = wid, .sid = target_sid };
     macos.spaces.switchToSpaceId(app.gpa, app.skylight_cid, target_sid) catch return;
