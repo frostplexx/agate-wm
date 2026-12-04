@@ -71,6 +71,7 @@ test {
     _ = @import("wm/tree.zig");
     _ = @import("wm/layout.zig");
     _ = @import("wm/focus/focus.zig");
+    _ = @import("wm/observer.zig");
     _ = @import("wm/gestures.zig");
     _ = @import("wm/animate.zig");
     _ = @import("config/lua.zig");
