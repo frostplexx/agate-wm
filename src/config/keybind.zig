@@ -111,6 +111,7 @@ pub fn handleKey(keycode: u16, raw_flags: u64) bool {
 // @doc C|zoom_fullscreen|Same as `agate.zoom_fullscreen()`.
 // @doc C|native_fullscreen|Same as `agate.native_fullscreen()`.
 // @doc C|toggle_float|Same as `agate.toggle_float()`.
+// @doc C|center|Same as `agate.center()`.
 // @doc C|mode <name>|Same as `agate.enter_mode(name)`.
 // @doc C|exit_mode|Same as `agate.exit_mode()`.
 pub fn executeCommand(cmd: []const u8) void {
@@ -176,6 +177,8 @@ pub fn executeCommand(cmd: []const u8) void {
         actions.toggleNativeFullscreen(app);
     } else if (std.mem.eql(u8, cmd, "toggle_float")) {
         actions.toggleFloat(app);
+    } else if (std.mem.eql(u8, cmd, "center")) {
+        actions.centerFloating(app);
     } else if (std.mem.startsWith(u8, cmd, "exec ")) {
         exec.spawnShell(app.gpa, cmd[5..]);
     }

@@ -115,6 +115,9 @@ function agate.native_fullscreen() end
 ---Toggle floating for the focused window (yabai's `window --toggle float`): lift it out of the tiling so it keeps its own free position and size on top while the other tiles reflow without it; toggle again to drop it back into the layout. The window stays on the same Space and is still tracked, focusable, and closes normally.
 function agate.toggle_float() end
 
+---Center the focused floating window on its display, keeping its size. Does nothing for a tiled window.
+function agate.center() end
+
 ---Run a shell command in the background, like skhd's `:` commands. The command line is handed to `$SHELL -c` (falling back to `/bin/sh -c`), so pipes, globs, and `&&` all work. agate does not wait for it — use it to launch apps or scripts from a keybind.
 ---@param cmd string The shell command line to run.
 function agate.exec(cmd) end

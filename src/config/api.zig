@@ -443,6 +443,13 @@ fn agateToggleFloat(lua: *Lua) i32 {
     return 0;
 }
 
+// @doc F|center|Center the focused floating window on its display, keeping its size. Does nothing for a tiled window.
+fn agateCenter(lua: *Lua) i32 {
+    _ = lua;
+    actions.centerFloating(ctx.appstate orelse return 0);
+    return 0;
+}
+
 // @doc F|exec|Run a shell command in the background, like skhd's `:` commands. The command line is handed to `$SHELL -c` (falling back to `/bin/sh -c`), so pipes, globs, and `&&` all work. agate does not wait for it — use it to launch apps or scripts from a keybind.
 // @doc FP|exec|cmd|string|false|The shell command line to run.
 fn agateExec(lua: *Lua) i32 {
@@ -855,6 +862,7 @@ const agate_fns = [_]zlua.FnReg{
     .{ .name = "zoom_fullscreen", .func = zlua.wrap(agateZoomFullscreen) },
     .{ .name = "native_fullscreen", .func = zlua.wrap(agateNativeFullscreen) },
     .{ .name = "toggle_float", .func = zlua.wrap(agateToggleFloat) },
+    .{ .name = "center", .func = zlua.wrap(agateCenter) },
     .{ .name = "exec",        .func = zlua.wrap(agateExec) },
     .{ .name = "rule",        .func = zlua.wrap(agateRule) },
     .{ .name = "clear_rules", .func = zlua.wrap(agateClearRules) },
