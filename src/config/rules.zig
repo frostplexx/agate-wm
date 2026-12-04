@@ -12,6 +12,7 @@ const data = @import("../wm/data.zig");
 const regexp = @import("../lib/regexp.zig");
 const types = @import("types.zig");
 const ctx = @import("context.zig");
+const actions = @import("actions.zig");
 
 pub fn freeRule(alloc: std.mem.Allocator, rule: types.Rule) void {
     if (rule.app) |re| re.deinit();
@@ -124,16 +125,28 @@ pub fn applyRulesToLeafFollow(app: *state.AppState, leaf: *data.Con, title: []co
         // lands on a settled Space. Keep the window selected once it's shown.
         app.pending_focus = .{ .wid = win.id, .sid = target_sid };
         if (eff.monitor >= 1) {
-            // `switchToSpaceId` only drives the *focused* display. For a
-            // monitor-targeted rule, focus the window directly — when that
-            // display already shows the target Space it's on-screen, so focus
-            // (and the menu bar) move there; otherwise `pending_focus` keeps it
-            // selected for when the Space is next shown.
-            _ = focus.focusLeaf(leaf);
+            // `switchToSpaceId` only drives the *focused* display. When the
+            // target display already shows the Space, focusing the window moves
+            // focus (and the menu bar) there; otherwise switch that display to
+            // it, and `pending_focus` selects the window once it's shown.
+            if (spaceVisibleOn(app, eff.monitor, target_sid)) {
+                _ = focus.focusLeaf(leaf);
+            } else {
+                actions.showSpaceOnMonitor(app, eff.monitor, eff.space);
+            }
         } else {
             macos.spaces.switchToSpaceId(app.gpa, app.skylight_cid, target_sid) catch {};
         }
     }
+}
+
+/// Whether the display at 1-based `arrangement` currently shows Space `sid`.
+fn spaceVisibleOn(app: *state.AppState, arrangement: usize, sid: u64) bool {
+    var buf: [macos.monitor.max_monitors]macos.monitor.Monitor = undefined;
+    for (macos.monitor.enumerate(&buf, app.skylight_cid)) |mon| {
+        if (mon.arrangement == arrangement) return mon.current_space == sid;
+    }
+    return false;
 }
 
 /// Apply the assignment rules to every window already tracked in the tree, e.g.
