@@ -131,7 +131,7 @@ pub fn centerFloating(app: *state.AppState) void {
 /// owns the menu bar, so the previous display's menu bar lingers and overlaps the
 /// new app's — hand the menu bar to `mon` afterward (mirrors yabai's
 /// `display_manager_set_active_display_id` after its gesture).
-fn revealSpace(app: *state.AppState, mon: macos.monitor.Monitor, t: macos.spaces.SpaceTarget) void {
+fn revealSpace(app: *state.AppState, mon: macos.monitor.Monitor, t: macos.spaces.SpaceTarget, raise: bool) void {
     // Both paths drive the *real* Dock-swipe gesture, which is the only switch Dock
     // observes — so it repaints the menu bar coherently (no doubled app menus). The
     // synthetic swipe acts on the display under the cursor, so warp onto `mon` first.
@@ -142,7 +142,7 @@ fn revealSpace(app: *state.AppState, mon: macos.monitor.Monitor, t: macos.spaces
         macos.spaces.switchToSpaceId(app.gpa, app.skylight_cid, t.sid) catch {};
     } else {
         macos.spaces.switchToSpaceIdOnDisplay(app.gpa, app.skylight_cid, mon.key, mon.current_space, t.sid) catch {};
-        _ = focus.raiseOnSpace(app, t.sid);
+        if (raise) _ = focus.raiseOnSpace(app, t.sid);
     }
     macos.spaces.setActiveMenuBarDisplay(app.skylight_cid, mon.uuidSlice());
 }
@@ -215,7 +215,24 @@ pub fn focusSpace(app: *state.AppState, monitor: usize, n: usize) void {
     }
     for (macos.monitor.enumerate(&buf, app.skylight_cid)) |mon| if (mon.arrangement == monitor) {
         const t = (macos.spaces.resolveSpaceTarget(app.gpa, app.skylight_cid, mon.display_index, n) catch return) orelse return;
-        return revealSpace(app, mon, t);
+        return revealSpace(app, mon, t, true);
+    };
+}
+
+/// Switch the display at 1-based `monitor` to its `n`th Space without raising a
+/// window there, for a caller that already armed `pending_focus` for the window
+/// it wants selected (raising first would activate a different app).
+pub fn showSpaceOnMonitor(app: *state.AppState, monitor: usize, n: usize) void {
+    var buf: [macos.monitor.max_monitors]macos.monitor.Monitor = undefined;
+    for (macos.monitor.enumerate(&buf, app.skylight_cid)) |mon| if (mon.arrangement == monitor) {
+        const t = (macos.spaces.resolveSpaceTarget(app.gpa, app.skylight_cid, mon.display_index, n) catch return) orelse return;
+        const before = focus.cursorLocation();
+        revealSpace(app, mon, t, false);
+        if (before) |from| if (focus.cursorLocation()) |warped| {
+            if (from.x != warped.x or from.y != warped.y)
+                app.cursor_restore = .{ .from = from, .warped = warped, .sid = t.sid };
+        };
+        return;
     };
 }
 

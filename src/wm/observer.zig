@@ -122,6 +122,8 @@ const Manager = struct {
     stap: macos.event_tap.MachPortRef = null,
     /// Whether the mouse actually moved since mouse-down (a drag, not a click).
     dragging: bool = false,
+    /// Where the left button went down; `dragging` needs real movement from here.
+    down_at: c.CGPoint = .{ .x = 0, .y = 0 },
     /// Window id of the leaf identified as being dragged (0 = none yet). Found
     /// by the preview's deferred scan; looked up via `tree.findLeaf` each tick
     /// so a window closing mid-drag can't leave a dangling pointer.
@@ -438,6 +440,7 @@ fn onWindowMiniaturized(mgr: *Manager, element: ax.AXUIElementRef) void {
     const wid = el.windowId() orelse return;
     const leaf = tree.findLeaf(root, wid) orelse return;
     const ws = tree.workspaceOf(leaf) orelse return; // captured before removal
+    if (leaf.window.?.floating) app.minimized_floating.put(app.gpa, wid, {}) catch {};
     if (tree.removeWindow(root, wid)) {
         std.debug.print("[observer] -window #{d} (minimized)\n", .{wid});
         tree.flushWorkspace(app, ws);
@@ -464,13 +467,14 @@ fn onWindowDeminiaturized(mgr: *Manager, observer: ax.AXObserverRef, element: ax
         break :blk tree.findWorkspace(root, sid) orelse return;
     };
     const owner = app.arena.dupe(u8, name) catch return;
-    const win = window.fromElement(app.arena, el, owner) orelse return;
+    var win = window.fromElement(app.arena, el, owner) orelse return;
+    win.floating = app.minimized_floating.remove(wid);
     const leaf = tree.addLeaf(app.arena, ws, win) catch {
         win.deinit();
         return;
     };
     if (window.resolveElement(&leaf.window.?)) |wel| addDestroyNotification(observer, wel, wid);
-    std.debug.print("[observer] +window #{d} {s} (restored)\n", .{ wid, owner });
+    std.debug.print("[observer] +window #{d} {s} (restored{s})\n", .{ wid, owner, if (win.floating) ", floating" else "" });
     tree.flushWorkspace(app, ws);
 }
 
@@ -738,6 +742,11 @@ fn focusActiveSpace(app: *state.AppState) void {
     // *that* window selected (yabai keeps a moved window focused). Only consume
     // the request when its target Space is the one now active, so the
     // intermediate notifications of a multi-step switch don't discard it.
+    if (app.cursor_restore) |cr| if (cr.sid == sid) {
+        app.cursor_restore = null;
+        focus.restoreCursor(cr.from, cr.warped);
+    };
+
     if (app.pending_focus) |pf| {
         if (pf.sid == sid) {
             app.pending_focus = null;
@@ -779,6 +788,7 @@ fn mouseTap(
         => if (mgr.tap) |t| macos.event_tap.CGEventTapEnable(t, true),
         macos.event_tap.kCGEventLeftMouseDown => {
             mgr.dragging = false;
+            mgr.down_at = macos.event_tap.CGEventGetLocation(event);
             // A click (incl. on a Dock icon) is a user-driven activation — open
             // the follow gate. Coarser than agate-wm's Dock hit-test, but a click
             // that activates an app whose focused window is on the visible Space
@@ -786,6 +796,11 @@ fn mouseTap(
             g_last_activation_input = c.CFAbsoluteTimeGetCurrent();
         },
         macos.event_tap.kCGEventLeftMouseDragged => {
+            // Trackpads send drag events for a click that doesn't move. Treating
+            // that as a drag read mismatched frames (e.g. a min-size window) as a
+            // manual resize and skewed the split ratios for good.
+            const p = macos.event_tap.CGEventGetLocation(event);
+            if (!mgr.dragging and @abs(p.x - mgr.down_at.x) <= drag_click_slop and @abs(p.y - mgr.down_at.y) <= drag_click_slop) return event;
             mgr.dragging = true;
             schedulePreviewUpdate(mgr);
         },
@@ -917,6 +932,15 @@ fn onMouseUp(mgr: *Manager, drop: c.CGPoint) void {
     // Gated on `draggedFar` so bounds jitter without real movement doesn't
     // teleport the window across monitors.
     const mons = mbuf[0..nmon];
+    // Only the window the drag started on counts: other windows can sit at a
+    // frame the tree didn't set (min-size apps), and a text-selection drag
+    // elsewhere must not turn that into a manual resize.
+    if (scan.resized) |leaf| if (!startedOn(leaf, mgr.down_at)) {
+        scan.resized = null;
+    };
+    if (scan.moved) |leaf| if (!startedOn(leaf, mgr.down_at)) {
+        scan.moved = null;
+    };
     if (scan.resized) |leaf| {
         if (draggedFar(leaf, scan.resized_frame) and moveDraggedAcrossMonitors(app, mons, leaf, drop)) return;
         _ = tree.applyManualResize(leaf, scan.resized_frame);
@@ -935,6 +959,20 @@ fn onMouseUp(mgr: *Manager, drop: c.CGPoint) void {
 /// least the gap to the display boundary; a panel reporting jittery bounds (e.g.
 /// DisplayLink) leaves it within a pixel or two, which must not trigger a move.
 const drag_origin_min: f64 = 64;
+
+/// Slack (points) around a tile for `startedOn`: resizing grabs the edge, which
+/// can sit in the gap just outside the tiled frame.
+const drag_start_margin: f64 = 12;
+
+/// Whether the drag that began at `down` started on `leaf`'s tiled frame.
+fn startedOn(leaf: *data.Con, down: c.CGPoint) bool {
+    const b = (leaf.window orelse return false).bounds;
+    return down.x >= b.origin.x - drag_start_margin and down.x <= b.origin.x + b.size.width + drag_start_margin and
+        down.y >= b.origin.y - drag_start_margin and down.y <= b.origin.y + b.size.height + drag_start_margin;
+}
+
+/// How far (points) the cursor must move from mouse-down to start a drag.
+const drag_click_slop: f64 = 3;
 
 /// Whether `leaf`'s origin in its real AX `frame` has shifted past
 /// `drag_origin_min` from the tree's last tiled bounds — a real drag, not a
@@ -1414,7 +1452,13 @@ fn followActivation(mgr: *Manager, pid: i32) void {
     // mask would wrongly report the active space for every window (agate-wm
     // src/platform/follow.m), so the follow would never fire.
     const target_sid = macos.spaces.spaceForWindow(app.skylight_cid, wid, 0x7) orelse return;
-    if (target_sid == (macos.spaces.activeSpace(app.skylight_cid) orelse return)) return;
+    const active_sid = macos.spaces.activeSpace(app.skylight_cid) orelse return;
+    if (target_sid == active_sid) return;
+    // Like macOS's "switch to a Space with open windows for the application":
+    // an app with a window on the active Space stays here.
+    if (tree.findWorkspace(app.tree orelse return, active_sid)) |ws| {
+        if (focus.pidHasWindowUnder(ws, pid)) return;
+    }
 
     app.pending_focus = .{ .wid = wid, .sid = target_sid };
     macos.spaces.switchToSpaceId(app.gpa, app.skylight_cid, target_sid) catch return;
@@ -1604,4 +1648,15 @@ fn onWindowDestroyed(mgr: *Manager, observer: ax.AXObserverRef, wid: u32) void {
         // its left so focus doesn't fall onto an unrelated app (yabai-style).
         if (ws) |parent| focus.focusAfterClose(parent, pid, idx);
     }
+}
+
+test "startedOn: a drag counts for the window it began on, edges included" {
+    const win: data.Window = .{ .id = 1, .pid = 1, .owner = "test", .bounds = .{ .origin = .{ .x = 100, .y = 50 }, .size = .{ .width = 400, .height = 300 } } };
+    var leaf: data.Con = .{ .id = 1, .con_type = .Container, .window = win };
+    try std.testing.expect(startedOn(&leaf, .{ .x = 300, .y = 200 }));
+    // In the gap just outside the tile (grabbing the edge to resize).
+    try std.testing.expect(startedOn(&leaf, .{ .x = 100 - drag_start_margin, .y = 200 }));
+    // Elsewhere, e.g. selecting text in a window on another display.
+    try std.testing.expect(!startedOn(&leaf, .{ .x = 1000, .y = 200 }));
+    try std.testing.expect(!startedOn(&leaf, .{ .x = 300, .y = 50 + 300 + drag_start_margin + 1 }));
 }
