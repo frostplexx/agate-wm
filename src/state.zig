@@ -1,11 +1,17 @@
 const std = @import("std");
 const data = @import("./wm/data.zig");
+const macos = @import("macos");
 
 /// A window to focus the next time a given Space becomes active. Set when a
 /// window is moved to another Space so it stays selected once the user follows
 /// it over (yabai keeps a moved window focused). Consumed by the space-change
 /// handler when its Space is reached; harmlessly ignored otherwise.
 pub const PendingFocus = struct { wid: u32, sid: u64 };
+
+/// Where the cursor was before a rule follow warped it to `warped` so the Space
+/// swipe reaches the target display. Restored once `sid` is shown, unless the
+/// user moved the mouse in between.
+pub const CursorRestore = struct { from: macos.c.CGPoint, warped: macos.c.CGPoint, sid: u64 };
 
 /// A window an assignment rule just sent to another Space, with the
 /// `CFAbsoluteTime` of the move. The app activating around its own launch
@@ -39,6 +45,7 @@ pub const AppState = struct {
     workspace_pool: std.ArrayListUnmanaged(*data.Con) = .empty,
     /// See `PendingFocus`. Null when there's no deferred focus request.
     pending_focus: ?PendingFocus = null,
+    cursor_restore: ?CursorRestore = null,
     /// See `PendingMove`. Null when no fullscreen-exit move is pending.
     pending_move: ?PendingMove = null,
     /// See `RuleMoved`. Null when no rule move is pending suppression.

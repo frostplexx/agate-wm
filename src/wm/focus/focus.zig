@@ -344,6 +344,14 @@ pub fn cursorLocation() ?macos.c.CGPoint {
     return macos.event_tap.CGEventGetLocation(ev);
 }
 
+/// Warp the cursor back to `from`, but only if it's still at `warped`: a user who
+/// moved the mouse since keeps it where they put it.
+pub fn restoreCursor(from: macos.c.CGPoint, warped: macos.c.CGPoint) void {
+    const p = cursorLocation() orelse return;
+    if (@abs(p.x - warped.x) > 1 or @abs(p.y - warped.y) > 1) return;
+    _ = warpTo(from.x, from.y);
+}
+
 /// Ensure the mouse cursor sits on the display whose visible frame is `frame`,
 /// warping it to the frame's center only if it's currently elsewhere. The
 /// synthetic Dock-swipe Space gesture acts on the display UNDER THE CURSOR, not

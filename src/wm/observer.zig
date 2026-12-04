@@ -740,6 +740,11 @@ fn focusActiveSpace(app: *state.AppState) void {
     // *that* window selected (yabai keeps a moved window focused). Only consume
     // the request when its target Space is the one now active, so the
     // intermediate notifications of a multi-step switch don't discard it.
+    if (app.cursor_restore) |cr| if (cr.sid == sid) {
+        app.cursor_restore = null;
+        focus.restoreCursor(cr.from, cr.warped);
+    };
+
     if (app.pending_focus) |pf| {
         if (pf.sid == sid) {
             app.pending_focus = null;

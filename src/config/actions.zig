@@ -201,7 +201,13 @@ pub fn showSpaceOnMonitor(app: *state.AppState, monitor: usize, n: usize) void {
     var buf: [macos.monitor.max_monitors]macos.monitor.Monitor = undefined;
     for (macos.monitor.enumerate(&buf, app.skylight_cid)) |mon| if (mon.arrangement == monitor) {
         const t = (macos.spaces.resolveSpaceTarget(app.gpa, app.skylight_cid, mon.display_index, n) catch return) orelse return;
-        return revealSpace(app, mon, t, false);
+        const before = focus.cursorLocation();
+        revealSpace(app, mon, t, false);
+        if (before) |from| if (focus.cursorLocation()) |warped| {
+            if (from.x != warped.x or from.y != warped.y)
+                app.cursor_restore = .{ .from = from, .warped = warped, .sid = t.sid };
+        };
+        return;
     };
 }
 
