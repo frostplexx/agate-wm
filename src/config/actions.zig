@@ -91,6 +91,31 @@ pub fn toggleFloat(app: *state.AppState) void {
     if (win.floating) _ = focus.focusLeaf(leaf); // keep it raised above the tiles
 }
 
+/// Center the focused floating window on the display it's on, keeping its size.
+/// Tiled windows are left alone: the layout owns their frame.
+pub fn centerFloating(app: *state.AppState) void {
+    const leaf = focus.currentFocusedLeaf(app) orelse return;
+    if (leaf.window == null) return;
+    const win = &leaf.window.?;
+    if (!win.floating) return;
+    const el = window.resolveElement(win) orelse return;
+    const pos = el.position() orelse return;
+    const sz = el.size() orelse return;
+    const cx = pos.x + sz.width / 2;
+    const cy = pos.y + sz.height / 2;
+    var buf: [macos.monitor.max_monitors]macos.monitor.Monitor = undefined;
+    for (macos.monitor.enumerate(&buf, app.skylight_cid)) |mon| {
+        const f = mon.frame;
+        if (cx < f.origin.x or cx >= f.origin.x + f.size.width or
+            cy < f.origin.y or cy >= f.origin.y + f.size.height) continue;
+        _ = el.setPosition(.{
+            .x = f.origin.x + @max(0, (f.size.width - sz.width) / 2),
+            .y = f.origin.y + @max(0, (f.size.height - sz.height) / 2),
+        });
+        return;
+    }
+}
+
 /// Show Space `t.sid` on display `mon` and move focus there — the shared core of
 /// named-space focus. When the Space is on the active display, the swipe gesture
 /// gives the same instant switch as `agate.space(n)` and reliably drives it — but
